@@ -1,0 +1,140 @@
+import axios, { AxiosInstance } from 'axios';
+import { auth } from './firebaseConfig';
+import { User, Video, AnalyticsData, UserProgress, VideoStats } from '../types';
+
+class APIClient {
+  private client: AxiosInstance;
+
+  constructor() {
+    this.client = axios.create({
+      baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3001',
+    });
+
+    // Add token to every request
+    this.client.interceptors.request.use(async config => {
+      const user = auth.currentUser;
+      if (user) {
+        const token = await user.getIdToken();
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+
+    // Add error interceptor for better debugging
+    this.client.interceptors.response.use(
+      response => response,
+      error => {
+        if (error.response?.status === 403) {
+          console.error('Access Denied (403): Your Firebase UID may not be in ADMIN_UIDS');
+          console.error('Please check backend .env ADMIN_UIDS setting');
+        } else if (error.response?.status === 401) {
+          console.error('Unauthorized (401): Firebase token not recognized');
+        } else if (error.message === 'Network Error') {
+          console.error('Network Error: Backend not reachable at', this.client.defaults.baseURL);
+        }
+        return Promise.reject(error);
+      }
+    );
+  }
+
+  // ============= USERS =============
+  async getUsers(limit: number = 20, startAfter?: string) {
+    const response = await this.client.get('/api/users', {
+      params: { limit, startAfter },
+    });
+    return response.data;
+  }
+
+  async getUserById(id: string) {
+    const response = await this.client.get(`/api/users/${id}`);
+    return response.data as User;
+  }
+
+  async updateUser(id: string, data: Partial<User>) {
+    const response = await this.client.put(`/api/users/${id}`, data);
+    return response.data as User;
+  }
+
+  async deleteUser(id: string) {
+    const response = await this.client.delete(`/api/users/${id}`);
+    return response.data;
+  }
+
+  async searchUsers(query: string) {
+    const response = await this.client.get(`/api/users/search/${query}`);
+    return response.data as User[];
+  }
+
+  async getUserProgress(id: string) {
+    const response = await this.client.get(`/api/users/${id}/progress`);
+    return response.data as UserProgress[];
+  }
+
+  async getUserDetailedProgress(id: string) {
+    const response = await this.client.get(`/api/users/${id}/detailed-progress`);
+    return response.data;
+  }
+
+  async getUserQuestionnaires(id: string) {
+    const response = await this.client.get(`/api/users/${id}/questionnaires`);
+    return response.data;
+  }
+
+  // ============= VIDEOS =============
+  async getVideos(limit: number = 50) {
+    const response = await this.client.get('/api/videos', { params: { limit } });
+    return response.data as Video[];
+  }
+
+  async getVideoById(id: string) {
+    const response = await this.client.get(`/api/videos/${id}`);
+    return response.data as Video;
+  }
+
+  async createVideo(data: Omit<Video, 'id' | 'createdAt'>) {
+    const response = await this.client.post('/api/videos', data);
+    return response.data as Video;
+  }
+
+  async updateVideo(id: string, data: Partial<Video>) {
+    const response = await this.client.put(`/api/videos/${id}`, data);
+    return response.data as Video;
+  }
+
+  async deleteVideo(id: string) {
+    const response = await this.client.delete(`/api/videos/${id}`);
+    return response.data;
+  }
+
+  // ============= ANALYTICS =============
+  async getAnalytics() {
+    const response = await this.client.get('/api/analytics/overview');
+    return response.data as AnalyticsData;
+  }
+
+  async getVideoStats() {
+    const response = await this.client.get('/api/analytics/videos');
+    return response.data as { totalVideos: number; videoStats: VideoStats[] };
+  }
+
+  // ============= QUESTIONNAIRES =============
+  async getAllQuestionnaireSettings() {
+    const response = await this.client.get('/api/questionnaires/settings');
+    return response.data;
+  }
+
+  async getQuestionnaireSettings(type: 'dass21' | 'maas' | 'pws18') {
+    const response = await this.client.get(`/api/questionnaires/settings/${type}`);
+    return response.data;
+  }
+
+  async updateQuestionnaireSettings(
+    type: 'dass21' | 'maas' | 'pws18',
+    data: Record<string, any>
+  ) {
+    const response = await this.client.put(`/api/questionnaires/settings/${type}`, data);
+    return response.data;
+  }
+}
+
+export default new APIClient();
