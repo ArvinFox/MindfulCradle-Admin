@@ -7,6 +7,45 @@ export class FirebaseService {
     this.db = admin.firestore();
   }
 
+  private parseDateInput(value: unknown): Date | null {
+    if (!value) {
+      return null;
+    }
+
+    if (value instanceof Date) {
+      return isNaN(value.getTime()) ? null : value;
+    }
+
+    if (value instanceof admin.firestore.Timestamp) {
+      return value.toDate();
+    }
+
+    if (typeof value === 'string' || typeof value === 'number') {
+      const parsed = new Date(value);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    if (typeof value === 'object') {
+      const timestampLike = value as {
+        seconds?: number;
+        _seconds?: number;
+        nanoseconds?: number;
+        _nanoseconds?: number;
+      };
+
+      const seconds = timestampLike.seconds ?? timestampLike._seconds;
+      const nanoseconds = timestampLike.nanoseconds ?? timestampLike._nanoseconds ?? 0;
+
+      if (typeof seconds === 'number' && typeof nanoseconds === 'number') {
+        const millis = seconds * 1000 + Math.floor(nanoseconds / 1000000);
+        const parsed = new Date(millis);
+        return isNaN(parsed.getTime()) ? null : parsed;
+      }
+    }
+
+    return null;
+  }
+
   // ============= USER OPERATIONS =============
   async getUsers(limit: number = 20, startAfter?: string) {
     try {
@@ -386,14 +425,10 @@ export class FirebaseService {
       // Process all three attempt dates
       for (let i = 1; i <= 3; i++) {
         const dateKey = `attempt_${i}_date`;
-        if (data[dateKey]) {
-          // Convert to Firebase Timestamp
-          updateData[dateKey] = admin.firestore.Timestamp.fromDate(
-            data[dateKey] instanceof Date ? data[dateKey] : new Date(data[dateKey])
-          );
-        } else {
-          updateData[dateKey] = null;
-        }
+        const parsedDate = this.parseDateInput(data[dateKey]);
+        updateData[dateKey] = parsedDate
+          ? admin.firestore.Timestamp.fromDate(parsedDate)
+          : null;
       }
 
       await this.db.collection('questionnaire_control').doc(type).set(updateData, { merge: true });

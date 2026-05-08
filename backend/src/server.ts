@@ -55,6 +55,11 @@ app.get('/health', (req, res) => {
 // Admin routes (require authentication and admin role)
 const adminUids = (process.env.ADMIN_UIDS || '').split(',').filter(Boolean);
 
+// Lightweight endpoint to verify admin access from the frontend
+app.get('/api/auth/verify', verifyFirebaseToken, verifyAdminRole(adminUids), (_req, res) => {
+  res.json({ authorized: true });
+});
+
 app.use('/api/users', verifyFirebaseToken, verifyAdminRole(adminUids), usersRouter);
 app.use('/api/videos', verifyFirebaseToken, verifyAdminRole(adminUids), videosRouter);
 app.use('/api/analytics', verifyFirebaseToken, verifyAdminRole(adminUids), analyticsRouter);

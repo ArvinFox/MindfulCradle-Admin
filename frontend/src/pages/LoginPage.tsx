@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../services/firebaseConfig';
 import { Alert, LoadingSpinner } from '../components/Common';
+import { useAuth } from '../contexts/AuthContext';
 
 export function LoginPage() {
+  const { error: authError, clearError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -12,6 +14,7 @@ export function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    clearError();
     setLoading(true);
 
     try {
@@ -29,6 +32,7 @@ export function LoginPage() {
         <h1 className="text-3xl font-bold text-center mb-2">MindfulCradle</h1>
         <p className="text-center text-gray-600 mb-8">Admin Panel</p>
 
+        {authError && <Alert type="error" message={authError} onClose={clearError} />}
         {error && <Alert type="error" message={error} onClose={() => setError('')} />}
 
         <form onSubmit={handleLogin} className="space-y-4">

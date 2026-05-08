@@ -6,6 +6,7 @@ interface AuthContextType {
   user: FirebaseUser | null;
   loading: boolean;
   error: string | null;
+  clearError: () => void;
   logout: () => Promise<void>;
 }
 
@@ -16,10 +17,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const clearError = () => setError(null);
+
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(
-      currentUser => {
-        setUser(currentUser);
+      async currentUser => {
+        if (currentUser) {
+          try {
+            const token = await currentUser.getIdToken();
+            const apiUrl = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001';
+            const res = await fetch(`${apiUrl}/api/auth/verify`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (res.status === 403 || res.status === 401) {
+              await auth.signOut();
+              setUser(null);
+              setError('Access denied. Your account is not authorised to access this admin portal.');
+            } else {
+              setUser(currentUser);
+              setError(null);
+            }
+          } catch {
+            // Backend unreachable — still allow in; API calls will fail with their own errors
+            setUser(currentUser);
+          }
+        } else {
+          setUser(null);
+        }
         setLoading(false);
       },
       err => {
@@ -41,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, logout }}>
+    <AuthContext.Provider value={{ user, loading, error, clearError, logout }}>
       {children}
     </AuthContext.Provider>
   );

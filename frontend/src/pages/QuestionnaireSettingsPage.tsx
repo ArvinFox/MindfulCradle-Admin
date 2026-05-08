@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { LoadingSpinner, Alert } from '../components/Common';
 import api from '../services/api';
 import { Save, AlertCircle } from 'lucide-react';
-import { formatDate } from '../utils/scoreClassifications';
 
 export function QuestionnaireSettingsPage() {
   const [settings, setSettings] = useState<Record<string, any>>({});
@@ -30,20 +29,94 @@ export function QuestionnaireSettingsPage() {
     fetchSettings();
   }, []);
 
+  const parseDateInput = (dateInput: unknown): Date | null => {
+    if (!dateInput) return null;
+
+    if (dateInput instanceof Date) {
+      return isNaN(dateInput.getTime()) ? null : dateInput;
+    }
+
+    if (
+      typeof dateInput === 'object' &&
+      dateInput !== null &&
+      typeof (dateInput as { toDate?: () => Date }).toDate === 'function'
+    ) {
+      const parsed = (dateInput as { toDate: () => Date }).toDate();
+      return isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    if (typeof dateInput === 'string' || typeof dateInput === 'number') {
+      const parsed = new Date(dateInput);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    if (typeof dateInput === 'object' && dateInput !== null) {
+      const timestampLike = dateInput as {
+        seconds?: number;
+        _seconds?: number;
+        nanoseconds?: number;
+        _nanoseconds?: number;
+      };
+      const seconds = timestampLike.seconds ?? timestampLike._seconds;
+      const nanoseconds = timestampLike.nanoseconds ?? timestampLike._nanoseconds ?? 0;
+
+      if (typeof seconds === 'number' && typeof nanoseconds === 'number') {
+        const millis = seconds * 1000 + Math.floor(nanoseconds / 1000000);
+        const parsed = new Date(millis);
+        return isNaN(parsed.getTime()) ? null : parsed;
+      }
+    }
+
+    return null;
+  };
+
   const handleDateChange = (type: string, attempt: string, value: string) => {
     setSettings(prev => ({
       ...prev,
       [type]: {
         ...prev[type],
-        [attempt]: value ? new Date(value).toISOString() : null,
+        [attempt]: value || null,
       },
     }));
     setUnsavedChanges(true);
   };
 
+  const validateDateOrder = (): string | null => {
+    const types: ('dass21' | 'maas' | 'pws18')[] = ['dass21', 'maas', 'pws18'];
+    const labels: Record<string, string> = { dass21: 'DASS-21', maas: 'MAAS', pws18: 'PWS-18' };
+
+    for (const type of types) {
+      const s = settings[type];
+      if (!s) continue;
+
+      const d1 = parseDateInput(s.attempt_1_date);
+      const d2 = parseDateInput(s.attempt_2_date);
+      const d3 = parseDateInput(s.attempt_3_date);
+
+      if (d1 && d2 && d1 >= d2) {
+        return `${labels[type]}: Attempt 1 date must be earlier than Attempt 2 date.`;
+      }
+      if (d2 && d3 && d2 >= d3) {
+        return `${labels[type]}: Attempt 2 date must be earlier than Attempt 3 date.`;
+      }
+      if (d1 && d3 && !d2 && d1 >= d3) {
+        return `${labels[type]}: Attempt 1 date must be earlier than Attempt 3 date.`;
+      }
+    }
+
+    return null;
+  };
+
   const handleSave = async () => {
     try {
       setError('');
+
+      const validationError = validateDateOrder();
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+
       const types: ('dass21' | 'maas' | 'pws18')[] = ['dass21', 'maas', 'pws18'];
 
       for (const type of types) {
@@ -54,33 +127,8 @@ export function QuestionnaireSettingsPage() {
           for (let i = 1; i <= 3; i++) {
             const dateKey = `attempt_${i}_date`;
             const dateValue = settings[type][dateKey];
-
-            if (dateValue) {
-              // Convert to proper Date object
-              let dateToSave: Date;
-
-              if (typeof dateValue === 'string') {
-                // ISO string format
-                dateToSave = new Date(dateValue);
-              } else if (dateValue instanceof Date) {
-                // Already a Date
-                dateToSave = dateValue;
-              } else if (dateValue && typeof dateValue.toDate === 'function') {
-                // Firebase Timestamp object
-                dateToSave = dateValue.toDate();
-              } else {
-                dateToSave = new Date(dateValue);
-              }
-
-              // Validate the date
-              if (!isNaN(dateToSave.getTime())) {
-                dataToSave[dateKey] = dateToSave;
-              } else {
-                dataToSave[dateKey] = null;
-              }
-            } else {
-              dataToSave[dateKey] = null;
-            }
+            const parsedDate = parseDateInput(dateValue);
+            dataToSave[dateKey] = parsedDate ? parsedDate.toISOString() : null;
           }
 
           console.log(`Saving ${type} settings:`, dataToSave);
@@ -100,31 +148,8 @@ export function QuestionnaireSettingsPage() {
     if (!dateInput) return '';
 
     try {
-      let date: Date;
-
-      // Handle Firebase Timestamp object
-      if (dateInput && typeof dateInput === 'object' && typeof dateInput.toDate === 'function') {
-        date = dateInput.toDate();
-        console.log('Converted Firebase Timestamp:', dateInput, '→', date);
-      }
-      // Handle Date object
-      else if (dateInput instanceof Date) {
-        date = dateInput;
-      }
-      // Handle ISO string
-      else if (typeof dateInput === 'string') {
-        date = new Date(dateInput);
-      }
-      // Handle number timestamp
-      else if (typeof dateInput === 'number') {
-        date = new Date(dateInput);
-      } else {
-        console.warn('Unknown date format:', dateInput);
-        return '';
-      }
-
-      // Validate the date
-      if (isNaN(date.getTime())) {
+      const date = parseDateInput(dateInput);
+      if (!date) {
         console.warn('Invalid date after conversion:', dateInput);
         return '';
       }
@@ -182,18 +207,6 @@ export function QuestionnaireSettingsPage() {
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-rose-500"
                 />
-                {defaultSettings.dass21?.[`attempt_${attempt}_date`] && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {(() => {
-                      try {
-                        const formatted = formatDate(defaultSettings.dass21[`attempt_${attempt}_date`]);
-                        return formatted === 'N/A' ? '' : formatted;
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                  </p>
-                )}
               </div>
             ))}
           </div>
@@ -223,18 +236,6 @@ export function QuestionnaireSettingsPage() {
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-amber-500"
                 />
-                {defaultSettings.maas?.[`attempt_${attempt}_date`] && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {(() => {
-                      try {
-                        const formatted = formatDate(defaultSettings.maas[`attempt_${attempt}_date`]);
-                        return formatted === 'N/A' ? '' : formatted;
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                  </p>
-                )}
               </div>
             ))}
           </div>
@@ -264,18 +265,6 @@ export function QuestionnaireSettingsPage() {
                   }
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-green-500"
                 />
-                {defaultSettings.pws18?.[`attempt_${attempt}_date`] && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {(() => {
-                      try {
-                        const formatted = formatDate(defaultSettings.pws18[`attempt_${attempt}_date`]);
-                        return formatted === 'N/A' ? '' : formatted;
-                      } catch {
-                        return '';
-                      }
-                    })()}
-                  </p>
-                )}
               </div>
             ))}
           </div>
@@ -303,11 +292,10 @@ export function QuestionnaireSettingsPage() {
         <button
           onClick={handleSave}
           disabled={!unsavedChanges}
-          className={`flex items-center gap-2 px-6 py-3 rounded-lg font-medium transition-colors ${
-            unsavedChanges
+          className={`flex items-center gap-2 px-6 py-3 rounded-lg font-medium transition-colors ${unsavedChanges
               ? 'bg-purple-600 hover:bg-purple-700 text-white'
               : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-          }`}
+            }`}
         >
           <Save size={20} />
           {unsavedChanges ? 'Save Changes' : 'No Changes'}
