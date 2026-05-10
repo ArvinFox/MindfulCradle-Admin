@@ -6,12 +6,13 @@ import { UsersPage } from './pages/UsersPage';
 import { VideosPage } from './pages/VideosPage';
 import { VideoAnalyticsPage } from './pages/VideoAnalyticsPage';
 import { QuestionnaireSettingsPage } from './pages/QuestionnaireSettingsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { Sidebar } from './components/Sidebar';
 import { LoadingSpinner } from './components/Common';
 
 function App() {
   const { user, loading } = useAuth();
-  const [activePage, setActivePage] = useState<'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings'>('dashboard');
+  const [activePage, setActivePage] = useState<'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings' | 'notifications'>('dashboard');
 
   if (loading) {
     return <LoadingSpinner />;
@@ -32,6 +33,7 @@ function App() {
           {activePage === 'videos' && <VideosPage />}
           {activePage === 'video-analytics' && <VideoAnalyticsPage />}
           {activePage === 'questionnaire-settings' && <QuestionnaireSettingsPage />}
+          {activePage === 'notifications' && <NotificationsPage />}
         </div>
       </main>
     </div>

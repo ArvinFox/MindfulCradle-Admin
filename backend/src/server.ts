@@ -1,12 +1,14 @@
 import express, { Express } from 'express';
 import cors from 'cors';
 import * as admin from 'firebase-admin';
+import cron from 'node-cron';
 import dotenv from 'dotenv';
 import { verifyFirebaseToken, verifyAdminRole, errorHandler } from './middleware/auth';
 import usersRouter from './routes/users';
 import videosRouter from './routes/videos';
 import analyticsRouter from './routes/analytics';
 import questionnairesRouter from './routes/questionnaires';
+import notificationsRouter, { dispatchFcm } from './routes/notifications';
 
 dotenv.config();
 
@@ -64,6 +66,7 @@ app.use('/api/users', verifyFirebaseToken, verifyAdminRole(adminUids), usersRout
 app.use('/api/videos', verifyFirebaseToken, verifyAdminRole(adminUids), videosRouter);
 app.use('/api/analytics', verifyFirebaseToken, verifyAdminRole(adminUids), analyticsRouter);
 app.use('/api/questionnaires', verifyFirebaseToken, verifyAdminRole(adminUids), questionnairesRouter);
+app.use('/api/notifications', verifyFirebaseToken, verifyAdminRole(adminUids), notificationsRouter);
 
 // ============= ERROR HANDLING =============
 app.use(errorHandler);
@@ -74,3 +77,61 @@ app.listen(PORT, () => {
   console.log(`CORS: ${(process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:5173').split(',').join(', ')}`);
   console.log(`Admin UIDs: ${adminUids.length > 0 ? adminUids.join(', ') : 'None configured'}`);
 });
+
+// ============= SCHEDULED NOTIFICATION DISPATCHER =============
+// Runs every minute, picks up any campaign that is due, fires it,
+// then marks it as 'sent' so it never fires twice.
+cron.schedule('* * * * *', async () => {
+  try {
+    const now = admin.firestore.Timestamp.now();
+    const snap = await admin
+      .firestore()
+      .collection('notification_campaigns')
+      .where('status', '==', 'scheduled')
+      .where('scheduledAt', '<=', now)
+      .get();
+
+    if (snap.empty) return;
+
+    console.log(`[Scheduler] ${snap.size} campaign(s) due — dispatching…`);
+
+    for (const doc of snap.docs) {
+      const { title, body, target, userId, recurrence, scheduledAt } = doc.data();
+      try {
+        const messageId = await dispatchFcm(title, body, target, userId ?? undefined);
+
+        if (recurrence === 'daily' || recurrence === 'weekly') {
+          // Keep the campaign alive by advancing scheduledAt to the next occurrence
+          const base: Date = scheduledAt?.toDate?.() ?? new Date();
+          const next = new Date(base);
+          if (recurrence === 'daily') {
+            next.setDate(next.getDate() + 1);
+          } else {
+            next.setDate(next.getDate() + 7);
+          }
+          await doc.ref.update({
+            messageId,
+            scheduledAt: admin.firestore.Timestamp.fromDate(next),
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+            // status stays 'scheduled' so cron picks it up again
+          });
+          console.log(`[Scheduler] Sent recurring(${recurrence}) campaign ${doc.id}: ${title} — next at ${next.toISOString()}`);
+        } else {
+          await doc.ref.update({
+            status: 'sent',
+            messageId,
+            sentAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          console.log(`[Scheduler] Sent campaign ${doc.id}: ${title}`);
+        }
+      } catch (err: any) {
+        await doc.ref.update({ status: 'failed', errorMessage: err.message });
+        console.error(`[Scheduler] Failed campaign ${doc.id}:`, err.message);
+      }
+    }
+  } catch (err) {
+    console.error('[Scheduler] Error running scheduled check:', err);
+  }
+});
+
+console.log('[Scheduler] Campaign scheduler started (checks every minute)');

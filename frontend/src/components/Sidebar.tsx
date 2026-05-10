@@ -1,9 +1,9 @@
 import { useAuth } from '../contexts/AuthContext';
-import { BarChart3, Users, Video, LogOut, TrendingUp, Settings } from 'lucide-react';
+import { BarChart3, Users, Video, LogOut, TrendingUp, Settings, Bell } from 'lucide-react';
 
 interface SidebarProps {
-  activePage: 'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings';
-  onPageChange: (page: 'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings') => void;
+  activePage: 'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings' | 'notifications';
+  onPageChange: (page: 'dashboard' | 'users' | 'videos' | 'video-analytics' | 'questionnaire-settings' | 'notifications') => void;
 }
 
 export function Sidebar({ activePage, onPageChange }: SidebarProps) {
@@ -15,6 +15,7 @@ export function Sidebar({ activePage, onPageChange }: SidebarProps) {
     { id: 'videos', label: 'Videos', icon: Video },
     { id: 'video-analytics', label: 'Video Analytics', icon: TrendingUp },
     { id: 'questionnaire-settings', label: 'Questionnaire Settings', icon: Settings },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
   ];
 
   return (

@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { auth } from './firebaseConfig';
-import { User, Video, AnalyticsData, UserProgress, VideoStatsResponse, VideoDetailedStats, VideoTrends } from '../types';
+import { User, Video, AnalyticsData, UserProgress, VideoStatsResponse, VideoDetailedStats, VideoTrends, NotificationTemplate, NotificationTarget, NotificationCampaign } from '../types';
 
 class APIClient {
   private client: AxiosInstance;
@@ -143,6 +143,53 @@ class APIClient {
     data: Record<string, any>
   ) {
     const response = await this.client.put(`/api/questionnaires/settings/${type}`, data);
+    return response.data;
+  }
+  // ============= NOTIFICATIONS =============
+  async getNotificationTemplates() {
+    const response = await this.client.get('/api/notifications/templates');
+    return response.data as NotificationTemplate[];
+  }
+
+  async saveNotificationTemplate(data: { title: string; body: string; target: NotificationTarget }) {
+    const response = await this.client.post('/api/notifications/templates', data);
+    return response.data as NotificationTemplate;
+  }
+
+  async deleteNotificationTemplate(id: string) {
+    const response = await this.client.delete(`/api/notifications/templates/${id}`);
+    return response.data;
+  }
+
+  async sendNotification(data: {
+    title: string;
+    body: string;
+    target: NotificationTarget;
+    userId?: string;
+  }) {
+    const response = await this.client.post('/api/notifications/send', data);
+    return response.data as { success: boolean; messageId: string; campaignId: string };
+  }
+
+  async scheduleNotification(data: {
+    title: string;
+    body: string;
+    target: NotificationTarget;
+    userId?: string;
+    scheduledAt: string; // ISO string
+    recurrence?: 'once' | 'daily' | 'weekly';
+  }) {
+    const response = await this.client.post('/api/notifications/schedule', data);
+    return response.data as { success: boolean; campaignId: string; scheduledAt: string; recurrence: string };
+  }
+
+  async getNotificationCampaigns() {
+    const response = await this.client.get('/api/notifications/campaigns');
+    return response.data as NotificationCampaign[];
+  }
+
+  async deleteNotificationCampaign(id: string) {
+    const response = await this.client.delete(`/api/notifications/campaigns/${id}`);
     return response.data;
   }
 }

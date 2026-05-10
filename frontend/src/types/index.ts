@@ -84,3 +84,30 @@ export interface VideoTrends {
   trends: TrendPoint[];
   days: number;
 }
+
+export type NotificationTarget = 'all_users' | 'lang_en' | 'lang_si' | 'user';
+export type CampaignStatus = 'sending' | 'sent' | 'scheduled' | 'failed';
+export type RecurrenceType = 'once' | 'daily' | 'weekly';
+
+export interface NotificationTemplate {
+  id: string;
+  title: string;
+  body: string;
+  target: NotificationTarget;
+  createdAt?: any;
+}
+
+export interface NotificationCampaign {
+  id: string;
+  title: string;
+  body: string;
+  target: NotificationTarget;
+  userId?: string | null;
+  status: CampaignStatus;
+  recurrence: RecurrenceType;
+  messageId?: string | null;
+  scheduledAt?: string | null; // ISO string
+  sentAt?: string | null;      // ISO string
+  createdAt?: string | null;   // ISO string
+  errorMessage?: string | null;
+}
