@@ -76,6 +76,20 @@ router.post('/templates', async (req: Request, res: Response) => {
   }
 });
 
+// PUT /api/notifications/templates/:id
+router.put('/templates/:id', async (req: Request, res: Response) => {
+  try {
+    const { title, body, target } = req.body;
+    if (!title || !body || !target) {
+      return res.status(400).json({ error: 'title, body and target are required' });
+    }
+    await db().collection(TEMPLATES).doc(req.params.id).update({ title, body, target });
+    res.json({ id: req.params.id, title, body, target });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 // DELETE /api/notifications/templates/:id
 router.delete('/templates/:id', async (req: Request, res: Response) => {
   try {
@@ -106,6 +120,44 @@ router.get('/campaigns', async (_req: Request, res: Response) => {
       };
     });
     res.json(campaigns);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// PUT /api/notifications/campaigns/:id
+// Only allowed for 'scheduled' campaigns. Updates title, body, scheduledAt, recurrence.
+router.put('/campaigns/:id', async (req: Request, res: Response) => {
+  try {
+    const { title, body, target, userId, scheduledAt, recurrence } = req.body;
+    if (!title || !body || !target || !scheduledAt) {
+      return res.status(400).json({ error: 'title, body, target and scheduledAt are required' });
+    }
+
+    const schedDate = new Date(scheduledAt);
+    if (isNaN(schedDate.getTime()) || schedDate <= new Date()) {
+      return res.status(400).json({ error: 'scheduledAt must be a valid future datetime' });
+    }
+
+    const docRef = db().collection(CAMPAIGNS).doc(req.params.id);
+    const snap = await docRef.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Campaign not found' });
+    if (snap.data()?.status !== 'scheduled') {
+      return res.status(400).json({ error: 'Only scheduled campaigns can be edited' });
+    }
+
+    const rec = ['once', 'daily', 'weekly'].includes(recurrence) ? recurrence : 'once';
+
+    await docRef.update({
+      title,
+      body,
+      target,
+      userId: userId ?? null,
+      scheduledAt: admin.firestore.Timestamp.fromDate(schedDate),
+      recurrence: rec,
+    });
+
+    res.json({ success: true, id: req.params.id });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }

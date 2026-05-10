@@ -161,6 +161,11 @@ class APIClient {
     return response.data;
   }
 
+  async updateNotificationTemplate(id: string, data: { title: string; body: string; target: NotificationTarget }) {
+    const response = await this.client.put(`/api/notifications/templates/${id}`, data);
+    return response.data as NotificationTemplate;
+  }
+
   async sendNotification(data: {
     title: string;
     body: string;
@@ -190,6 +195,18 @@ class APIClient {
 
   async deleteNotificationCampaign(id: string) {
     const response = await this.client.delete(`/api/notifications/campaigns/${id}`);
+    return response.data;
+  }
+
+  async updateNotificationCampaign(id: string, data: {
+    title: string;
+    body: string;
+    target: NotificationTarget;
+    userId?: string;
+    scheduledAt: string;
+    recurrence: 'once' | 'daily' | 'weekly';
+  }) {
+    const response = await this.client.put(`/api/notifications/campaigns/${id}`, data);
     return response.data;
   }
 }

@@ -88,14 +88,18 @@ cron.schedule('* * * * *', async () => {
       .firestore()
       .collection('notification_campaigns')
       .where('status', '==', 'scheduled')
-      .where('scheduledAt', '<=', now)
       .get();
 
-    if (snap.empty) return;
+    const due = snap.docs.filter(d => {
+      const scheduledAt = d.data().scheduledAt as admin.firestore.Timestamp | undefined;
+      return scheduledAt && scheduledAt.toMillis() <= now.toMillis();
+    });
 
-    console.log(`[Scheduler] ${snap.size} campaign(s) due — dispatching…`);
+    if (due.length === 0) return;
 
-    for (const doc of snap.docs) {
+    console.log(`[Scheduler] ${due.length} campaign(s) due — dispatching…`);
+
+    for (const doc of due) {
       const { title, body, target, userId, recurrence, scheduledAt } = doc.data();
       try {
         const messageId = await dispatchFcm(title, body, target, userId ?? undefined);

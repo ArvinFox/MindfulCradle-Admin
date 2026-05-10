@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Bell, Plus, Send, Trash2, ChevronDown, Clock,
-  CheckCircle, XCircle, Calendar, RefreshCw,
+  CheckCircle, XCircle, Calendar, RefreshCw, Edit2, X,
 } from 'lucide-react';
 import { collection, onSnapshot, query, orderBy, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../services/firebaseConfig';
@@ -108,6 +108,12 @@ export function NotificationsPage() {
   const [form, setForm]             = useState<FormState>(EMPTY_FORM);
   const [actionId, setActionId]     = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingCampaign, setEditingCampaign] = useState<NotificationCampaign | null>(null);
+  const [campaignEditForm, setCampaignEditForm] = useState<{
+    title: string; body: string; target: NotificationTarget;
+    userId: string; scheduledAt: string; recurrence: RecurrenceType;
+  }>({ title: '', body: '', target: 'all_users', userId: '', scheduledAt: defaultScheduleTime(), recurrence: 'once' });
+  const [campaignEditSaving, setCampaignEditSaving] = useState(false);
 
   const clearMessages = () => { setError(''); setSuccess(''); };
   const showSuccess = (msg: string) => {
@@ -274,6 +280,53 @@ export function NotificationsPage() {
       setTemplates(prev => prev.filter(t => t.id !== id));
     } catch (err: any) {
       setError(err.response?.data?.error ?? err.message);
+    }
+  };
+
+  const handleEditCampaign = (campaign: NotificationCampaign) => {
+    setEditingCampaign(campaign);
+    setCampaignEditForm({
+      title: campaign.title,
+      body: campaign.body,
+      target: campaign.target as NotificationTarget,
+      userId: campaign.userId ?? '',
+      scheduledAt: campaign.scheduledAt
+        ? new Date(campaign.scheduledAt).toISOString().slice(0, 16)
+        : defaultScheduleTime(),
+      recurrence: (campaign.recurrence as RecurrenceType) ?? 'once',
+    });
+    clearMessages();
+  };
+
+  const handleSaveCampaignEdit = async () => {
+    if (!editingCampaign) return;
+    if (!campaignEditForm.title.trim() || !campaignEditForm.body.trim()) {
+      setError('Title and message body are required');
+      return;
+    }
+    const d = new Date(campaignEditForm.scheduledAt);
+    if (isNaN(d.getTime()) || d <= new Date()) {
+      setError('Scheduled time must be in the future');
+      return;
+    }
+    setCampaignEditSaving(true);
+    clearMessages();
+    try {
+      await api.updateNotificationCampaign(editingCampaign.id, {
+        title: campaignEditForm.title,
+        body: campaignEditForm.body,
+        target: campaignEditForm.target,
+        userId: campaignEditForm.target === 'user' ? campaignEditForm.userId : undefined,
+        scheduledAt: d.toISOString(),
+        recurrence: campaignEditForm.recurrence,
+      });
+      setEditingCampaign(null);
+      showSuccess('Campaign updated!');
+      // onSnapshot will auto-refresh the list
+    } catch (err: any) {
+      setError(err.response?.data?.error ?? err.message);
+    } finally {
+      setCampaignEditSaving(false);
     }
   };
 
@@ -534,6 +587,7 @@ export function NotificationsPage() {
                   <button
                     onClick={() => handleDeleteTemplate(template.id)}
                     className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg"
+                    title="Delete template"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -590,7 +644,20 @@ match /notification_templates/{docId} {
                     Scheduled / Recurring ({scheduled.length})
                   </h3>
                   <div className="space-y-3">
-                    {scheduled.map(c => <CampaignRow key={c.id} campaign={c} onDelete={handleDeleteCampaign} actionId={actionId} />)}
+                    {scheduled.map(c =>
+                      editingCampaign?.id === c.id ? (
+                        <CampaignEditForm
+                          key={c.id}
+                          form={campaignEditForm}
+                          setForm={setCampaignEditForm}
+                          onSave={handleSaveCampaignEdit}
+                          onCancel={() => setEditingCampaign(null)}
+                          saving={campaignEditSaving}
+                        />
+                      ) : (
+                        <CampaignRow key={c.id} campaign={c} onDelete={handleDeleteCampaign} onEdit={handleEditCampaign} actionId={actionId} />
+                      )
+                    )}
                   </div>
                 </section>
               )}
@@ -631,10 +698,12 @@ match /notification_templates/{docId} {
 function CampaignRow({
   campaign,
   onDelete,
+  onEdit,
   actionId,
 }: {
   campaign: NotificationCampaign;
   onDelete: (id: string) => void;
+  onEdit?: (campaign: NotificationCampaign) => void;
   actionId: string | null;
 }) {
   const cfg = STATUS_CONFIG[campaign.status] ?? STATUS_CONFIG.failed;
@@ -681,14 +750,119 @@ function CampaignRow({
         </div>
       </div>
 
-      <button
-        onClick={() => onDelete(campaign.id)}
-        disabled={actionId === campaign.id}
-        className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg shrink-0 disabled:opacity-50"
-        title="Delete campaign"
-      >
-        <Trash2 size={16} />
-      </button>
+      <div className="flex items-center gap-1 shrink-0">
+        {campaign.status === 'scheduled' && onEdit && (
+          <button
+            onClick={() => onEdit(campaign)}
+            className="p-1.5 text-gray-400 hover:text-purple-600 rounded-lg"
+            title="Edit campaign"
+          >
+            <Edit2 size={16} />
+          </button>
+        )}
+        <button
+          onClick={() => onDelete(campaign.id)}
+          disabled={actionId === campaign.id}
+          className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg disabled:opacity-50"
+          title="Delete campaign"
+        >
+          <Trash2 size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
+// --- CampaignEditForm sub-component ------------------------------------------
+
+function CampaignEditForm({
+  form,
+  setForm,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  form: { title: string; body: string; target: NotificationTarget; userId: string; scheduledAt: string; recurrence: RecurrenceType };
+  setForm: React.Dispatch<React.SetStateAction<{ title: string; body: string; target: NotificationTarget; userId: string; scheduledAt: string; recurrence: RecurrenceType }>>;
+  onSave: () => void;
+  onCancel: () => void;
+  saving: boolean;
+}) {
+  return (
+    <div className="bg-white rounded-xl border border-purple-300 p-5 space-y-3 shadow-sm">
+      <p className="text-sm font-semibold text-purple-700">Edit Campaign</p>
+      <input
+        type="text"
+        value={form.title}
+        onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
+        placeholder="Title"
+        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+      />
+      <textarea
+        value={form.body}
+        onChange={e => setForm(f => ({ ...f, body: e.target.value }))}
+        placeholder="Message body"
+        rows={3}
+        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none"
+      />
+      <div className="flex flex-wrap gap-3">
+        <div className="relative w-48">
+          <select
+            value={form.target}
+            onChange={e => setForm(f => ({ ...f, target: e.target.value as NotificationTarget }))}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 appearance-none bg-white"
+          >
+            {TARGET_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+          <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+        </div>
+        {form.target === 'user' && (
+          <input
+            type="text"
+            value={form.userId}
+            onChange={e => setForm(f => ({ ...f, userId: e.target.value }))}
+            placeholder="User ID"
+            className="flex-1 min-w-40 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+          />
+        )}
+        <input
+          type="datetime-local"
+          value={form.scheduledAt}
+          onChange={e => setForm(f => ({ ...f, scheduledAt: e.target.value }))}
+          className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"
+        />
+        <div className="relative w-36">
+          <select
+            value={form.recurrence}
+            onChange={e => setForm(f => ({ ...f, recurrence: e.target.value as RecurrenceType }))}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 appearance-none bg-white"
+          >
+            <option value="once">Once</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </select>
+          <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+        </div>
+      </div>
+      <div className="flex gap-2 pt-1">
+        <button
+          onClick={onSave}
+          disabled={saving}
+          className="flex items-center gap-1.5 px-4 py-1.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium"
+        >
+          {saving ? 'Saving...' : 'Save Changes'}
+        </button>
+        <button
+          onClick={onCancel}
+          disabled={saving}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-700 rounded-lg text-sm font-medium"
+        >
+          <X size={14} /> Cancel
+        </button>
+      </div>
     </div>
   );
 }
