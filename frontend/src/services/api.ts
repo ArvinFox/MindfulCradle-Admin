@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { auth } from './firebaseConfig';
-import { User, Video, AnalyticsData, UserProgress, VideoStats } from '../types';
+import { User, Video, AnalyticsData, UserProgress, VideoStatsResponse, VideoDetailedStats, VideoTrends } from '../types';
 
 class APIClient {
   private client: AxiosInstance;
@@ -114,7 +114,17 @@ class APIClient {
 
   async getVideoStats() {
     const response = await this.client.get('/api/analytics/videos');
-    return response.data as { totalVideos: number; videoStats: VideoStats[] };
+    return response.data as VideoStatsResponse;
+  }
+
+  async getVideoDetailedStats(videoId: string) {
+    const response = await this.client.get(`/api/analytics/videos/${videoId}`);
+    return response.data as VideoDetailedStats;
+  }
+
+  async getVideoTrends(days: number = 30) {
+    const response = await this.client.get('/api/analytics/video-trends', { params: { days } });
+    return response.data as VideoTrends;
   }
 
   // ============= QUESTIONNAIRES =============

@@ -40,7 +40,47 @@ export interface AnalyticsData {
 
 export interface VideoStats {
   videoId: string;
+  videoTitle: string;
+  sessionNumber: number;
+  duration: number;
   views: number;
   completions: number;
-  completionRate: string;
+  completionRate: number;
+  avgWatchedSeconds: number;
+}
+
+export interface VideoStatsResponse {
+  totalVideos: number;
+  totalViews: number;
+  totalCompletions: number;
+  overallCompletionRate: number;
+  videoStats: VideoStats[];
+}
+
+export interface VideoWatcher {
+  userId: string;
+  userName: string;
+  watchedSeconds: number;
+  completed: boolean;
+  updatedAt: string | null;
+}
+
+export interface VideoDetailedStats {
+  video: Video;
+  views: number;
+  completions: number;
+  completionRate: number;
+  avgWatchedSeconds: number;
+  watchers: VideoWatcher[];
+}
+
+export interface TrendPoint {
+  date: string;
+  views: number;
+  completions: number;
+}
+
+export interface VideoTrends {
+  trends: TrendPoint[];
+  days: number;
 }

@@ -219,34 +219,189 @@ export class FirebaseService {
   async getVideoStats() {
     try {
       const videosSnapshot = await this.db.collection('videos').get();
-      const videos = videosSnapshot.docs.map(doc => doc.data());
+      const videos = videosSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as any[];
 
-      const progressSnapshot = await this.db.collection('userProgress').get();
-      const progressByVideo: Record<string, any> = {};
+      // Progress is stored in users/{userId}/videoProgress/{videoId} subcollections
+      const usersSnapshot = await this.db.collection('users').get();
+      const progressByVideo: Record<string, { total: number; completed: number; totalWatchedSeconds: number }> = {};
 
-      progressSnapshot.docs.forEach(doc => {
-        const data = doc.data();
-        const videoId = data.videoId;
-        if (!progressByVideo[videoId]) {
-          progressByVideo[videoId] = { total: 0, completed: 0 };
-        }
-        progressByVideo[videoId].total++;
-        if (data.completed) {
-          progressByVideo[videoId].completed++;
-        }
+      await Promise.all(
+        usersSnapshot.docs.map(async userDoc => {
+          const progressSnapshot = await this.db
+            .collection('users')
+            .doc(userDoc.id)
+            .collection('videoProgress')
+            .get();
+
+          progressSnapshot.docs.forEach(doc => {
+            const data = doc.data();
+            const videoId = doc.id;
+            const duration = videos.find((v: any) => v.id === videoId)?.duration ?? 0;
+            const watchedSeconds = data.watchedSeconds ?? 0;
+            const completed = duration > 0 && watchedSeconds >= duration;
+
+            if (!progressByVideo[videoId]) {
+              progressByVideo[videoId] = { total: 0, completed: 0, totalWatchedSeconds: 0 };
+            }
+            progressByVideo[videoId].total++;
+            progressByVideo[videoId].totalWatchedSeconds += watchedSeconds;
+            if (completed) {
+              progressByVideo[videoId].completed++;
+            }
+          });
+        })
+      );
+
+      const videoStats = videos.map(video => {
+        const stats = progressByVideo[video.id] ?? { total: 0, completed: 0, totalWatchedSeconds: 0 };
+        return {
+          videoId: video.id,
+          videoTitle: video.title ?? 'Unknown',
+          sessionNumber: video.sessionNumber ?? 0,
+          duration: video.duration ?? 0,
+          views: stats.total,
+          completions: stats.completed,
+          completionRate: stats.total > 0 ? parseFloat(((stats.completed / stats.total) * 100).toFixed(1)) : 0,
+          avgWatchedSeconds: stats.total > 0 ? Math.round(stats.totalWatchedSeconds / stats.total) : 0,
+        };
       });
+
+      // Sort by sessionNumber for consistent ordering
+      videoStats.sort((a, b) => a.sessionNumber - b.sessionNumber);
 
       return {
         totalVideos: videos.length,
-        videoStats: Object.entries(progressByVideo).map(([videoId, stats]) => ({
-          videoId,
-          views: stats.total,
-          completions: stats.completed,
-          completionRate: stats.total > 0 ? ((stats.completed / stats.total) * 100).toFixed(2) : 0,
-        })),
+        totalViews: videoStats.reduce((sum, v) => sum + v.views, 0),
+        totalCompletions: videoStats.reduce((sum, v) => sum + v.completions, 0),
+        overallCompletionRate: (() => {
+          const total = videoStats.reduce((sum, v) => sum + v.views, 0);
+          const completed = videoStats.reduce((sum, v) => sum + v.completions, 0);
+          return total > 0 ? parseFloat(((completed / total) * 100).toFixed(1)) : 0;
+        })(),
+        videoStats,
       };
     } catch (error) {
       throw new Error(`Failed to fetch video stats: ${error}`);
+    }
+  }
+
+  async getVideoDetailedStats(videoId: string) {
+    try {
+      const videoDoc = await this.db.collection('videos').doc(videoId).get();
+      if (!videoDoc.exists) throw new Error('Video not found');
+      const video = { id: videoDoc.id, ...videoDoc.data() } as any;
+
+      const usersSnapshot = await this.db.collection('users').get();
+      const watchers: Array<{
+        userId: string;
+        userName: string;
+        watchedSeconds: number;
+        completed: boolean;
+        updatedAt: Date | null;
+      }> = [];
+
+      await Promise.all(
+        usersSnapshot.docs.map(async userDoc => {
+          const userData = userDoc.data();
+          const progDoc = await this.db
+            .collection('users')
+            .doc(userDoc.id)
+            .collection('videoProgress')
+            .doc(videoId)
+            .get();
+
+          if (progDoc.exists) {
+            const data = progDoc.data()!;
+            const watchedSeconds = data.watchedSeconds ?? 0;
+            const duration = video.duration ?? 0;
+            const completed = duration > 0 && watchedSeconds >= duration;
+            watchers.push({
+              userId: userDoc.id,
+              userName: userData.fullName ?? userData.email ?? 'Unknown',
+              watchedSeconds,
+              completed,
+              updatedAt: this.parseDateInput(data.updatedAt),
+            });
+          }
+        })
+      );
+
+      watchers.sort((a, b) => b.watchedSeconds - a.watchedSeconds);
+
+      const totalWatched = watchers.reduce((sum, w) => sum + w.watchedSeconds, 0);
+      return {
+        video,
+        views: watchers.length,
+        completions: watchers.filter(w => w.completed).length,
+        completionRate: watchers.length > 0
+          ? parseFloat(((watchers.filter(w => w.completed).length / watchers.length) * 100).toFixed(1))
+          : 0,
+        avgWatchedSeconds: watchers.length > 0 ? Math.round(totalWatched / watchers.length) : 0,
+        watchers,
+      };
+    } catch (error) {
+      throw new Error(`Failed to fetch video detailed stats: ${error}`);
+    }
+  }
+
+  async getVideoTrends(days: number = 30) {
+    try {
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+      since.setHours(0, 0, 0, 0);
+
+      const usersSnapshot = await this.db.collection('users').get();
+
+      // Map: dateStr -> { views, completions }
+      const trendMap: Record<string, { views: number; completions: number }> = {};
+
+      // Pre-fill all days with zeros
+      for (let i = 0; i < days; i++) {
+        const d = new Date(since);
+        d.setDate(d.getDate() + i);
+        const key = d.toISOString().slice(0, 10);
+        trendMap[key] = { views: 0, completions: 0 };
+      }
+
+      const videosSnapshot = await this.db.collection('videos').get();
+      const videoMap: Record<string, any> = {};
+      videosSnapshot.docs.forEach(doc => { videoMap[doc.id] = { id: doc.id, ...doc.data() }; });
+
+      await Promise.all(
+        usersSnapshot.docs.map(async userDoc => {
+          const progressSnapshot = await this.db
+            .collection('users')
+            .doc(userDoc.id)
+            .collection('videoProgress')
+            .get();
+
+          progressSnapshot.docs.forEach(doc => {
+            const data = doc.data();
+            const updatedAt = this.parseDateInput(data.updatedAt);
+            if (!updatedAt || updatedAt < since) return;
+
+            const key = updatedAt.toISOString().slice(0, 10);
+            if (!trendMap[key]) return;
+
+            trendMap[key].views++;
+
+            const video = videoMap[doc.id];
+            const duration = video?.duration ?? 0;
+            const watchedSeconds = data.watchedSeconds ?? 0;
+            if (duration > 0 && watchedSeconds >= duration) {
+              trendMap[key].completions++;
+            }
+          });
+        })
+      );
+
+      const trends = Object.entries(trendMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, stats]) => ({ date, ...stats }));
+
+      return { trends, days };
+    } catch (error) {
+      throw new Error(`Failed to fetch video trends: ${error}`);
     }
   }
 

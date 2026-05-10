@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { db } from '../services/firebaseConfig';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { LoadingSpinner, Alert } from '../components/Common';
-import { User, Video, UserProgress, AnalyticsData } from '../types';
-import { Users, Video as VideoIcon, TrendingUp, Clock } from 'lucide-react';
+import { User, Video, AnalyticsData, VideoStatsResponse } from '../types';
+import { Users, Video as VideoIcon, TrendingUp, Clock, Eye, CheckCircle, Award } from 'lucide-react';
 import api from '../services/api';
 import { formatTime } from '../utils/timeFormatter';
 
@@ -11,6 +11,7 @@ export function DashboardPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
+  const [videoStats, setVideoStats] = useState<VideoStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -50,8 +51,12 @@ export function DashboardPage() {
     // Fetch analytics
     const fetchAnalytics = async () => {
       try {
-        const data = await api.getAnalytics();
+        const [data, vStats] = await Promise.all([
+          api.getAnalytics(),
+          api.getVideoStats(),
+        ]);
         setAnalytics(data);
+        setVideoStats(vStats);
         setLoading(false);
       } catch (err: any) {
         setError(`Error loading analytics: ${err.message}`);
@@ -84,7 +89,7 @@ export function DashboardPage() {
     },
     {
       title: 'Total Videos',
-      value: videos.length,
+      value: videoStats?.totalVideos ?? videos.length,
       icon: VideoIcon,
       color: 'bg-purple-500',
     },
@@ -93,6 +98,30 @@ export function DashboardPage() {
       value: formatTime(analytics?.averageSessionTime || 0),
       icon: Clock,
       color: 'bg-orange-500',
+    },
+    {
+      title: 'Total Video Views',
+      value: videoStats?.totalViews ?? 0,
+      icon: Eye,
+      color: 'bg-indigo-500',
+    },
+    {
+      title: 'Total Completions',
+      value: videoStats?.totalCompletions ?? 0,
+      icon: CheckCircle,
+      color: 'bg-teal-500',
+    },
+    {
+      title: 'Overall Completion',
+      value: `${videoStats?.overallCompletionRate ?? 0}%`,
+      icon: Award,
+      color: 'bg-pink-500',
+    },
+    {
+      title: 'Avg Video Watch',
+      value: formatTime(analytics?.averageVideoWatchTime || 0),
+      icon: Clock,
+      color: 'bg-yellow-500',
     },
   ];
 
@@ -106,7 +135,7 @@ export function DashboardPage() {
       {error && <Alert type="error" message={error} />}
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {stats.map(stat => {
           const Icon = stat.icon;
           return (
@@ -159,6 +188,37 @@ export function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Top videos by views */}
+      {videoStats && videoStats.videoStats.length > 0 && (
+        <div className="bg-white rounded-lg shadow p-6">
+          <h2 className="text-lg font-bold text-gray-900 mb-4">Top Videos by Views</h2>
+          <div className="space-y-3">
+            {[...videoStats.videoStats]
+              .sort((a, b) => b.views - a.views)
+              .slice(0, 5)
+              .map((v, idx) => (
+                <div key={v.videoId} className="flex items-center gap-3 border-b pb-3 last:border-0 last:pb-0">
+                  <span className="text-sm font-bold text-gray-400 w-5">{idx + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-gray-900 truncate">{v.videoTitle}</p>
+                    <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                      <span className="flex items-center gap-1"><Eye size={11} /> {v.views} views</span>
+                      <span className="flex items-center gap-1"><CheckCircle size={11} /> {v.completions} completions</span>
+                    </div>
+                    <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1.5">
+                      <div
+                        className="bg-purple-500 h-1.5 rounded-full"
+                        style={{ width: `${Math.min(v.completionRate, 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <span className="text-sm font-semibold text-purple-600 whitespace-nowrap">{v.completionRate}%</span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
