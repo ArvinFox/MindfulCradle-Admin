@@ -177,7 +177,6 @@ export class FirebaseService {
 
       let completedProfile = 0;
       let totalSessionTime = 0;
-      let totalVideoWatchTime = 0;
 
       usersSnapshot.docs.forEach(doc => {
         const data = doc.data();
@@ -185,8 +184,22 @@ export class FirebaseService {
           completedProfile++;
         }
         totalSessionTime += data.totalSessionTime || 0;
-        totalVideoWatchTime += data.videoWatchTime || 0;
       });
+
+      // Compute total video watch time from subcollections (users/{id}/videoProgress/{videoId})
+      let totalVideoWatchTime = 0;
+      await Promise.all(
+        usersSnapshot.docs.map(async userDoc => {
+          const progressSnapshot = await this.db
+            .collection('users')
+            .doc(userDoc.id)
+            .collection('videoProgress')
+            .get();
+          progressSnapshot.docs.forEach(progDoc => {
+            totalVideoWatchTime += progDoc.data().watchedSeconds ?? 0;
+          });
+        })
+      );
 
       // Get video completion stats
       const progressSnapshot = await this.db.collection('userProgress').get();

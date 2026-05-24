@@ -117,12 +117,6 @@ export function DashboardPage() {
       icon: Award,
       color: 'bg-pink-500',
     },
-    {
-      title: 'Avg Video Watch',
-      value: formatTime(analytics?.averageVideoWatchTime || 0),
-      icon: Clock,
-      color: 'bg-yellow-500',
-    },
   ];
 
   return (
